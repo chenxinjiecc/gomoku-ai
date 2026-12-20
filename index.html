@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gomoku AI｜五子棋智能对决</title>
+<style>
+  :root {
+    --bg: #f3ece0;
+    --panel: #ffffff;
+    --board: #e8c88f;
+    --line: #5a4632;
+    --text: #2d2418;
+    --muted: #7a6a55;
+    --accent: #8a5a2b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+  .wrap {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    max-width: 900px;
+  }
+  /* ===== 棋盘 ===== */
+  .board-card {
+    background: var(--panel);
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 8px 24px rgba(90, 70, 50, 0.18);
+  }
+  #board {
+    display: block;
+    width: 100%;
+    max-width: 560px;
+    cursor: pointer;
+    border-radius: 8px;
+  }
+  /* ===== 侧面板 ===== */
+  .panel {
+    background: var(--panel);
+    border-radius: 16px;
+    padding: 22px;
+    box-shadow: 0 8px 24px rgba(90, 70, 50, 0.18);
+    width: 260px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .panel h1 {
+    font-size: 20px;
+    letter-spacing: 1px;
+  }
+  .status {
+    font-size: 15px;
+    padding: 10px 12px;
+    background: var(--bg);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .stone-dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    display: inline-block;
+  }
+  .dot-black { background: #111; border: 1px solid #333; }
+  .dot-white { background: #fff; border: 1px solid #333; }
+  .btn {
+    border: none;
+    border-radius: 10px;
+    padding: 11px 14px;
+    font-size: 15px;
+    cursor: pointer;
+    background: var(--bg);
+    color: var(--text);
+    transition: all .15s ease;
+  }
+  .btn:hover { background: #e7d9c2; }
+  .btn.active { background: var(--accent); color: #fff; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #74481f; }
+  .rule {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.7;
+    margin-top: 4px;
+  }
+  /* ===== 结果弹窗 ===== */
+  .modal-mask {
+    position: fixed; inset: 0;
+    background: rgba(30, 22, 12, 0.5);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity .2s ease;
+    z-index: 10;
+  }
+  .modal-mask.show { opacity: 1; pointer-events: auto; }
+  .modal {
+    background: #fff;
+    border-radius: 18px;
+    padding: 32px 36px;
+    text-align: center;
+    box-shadow: 0 16px 40px rgba(0,0,0,.25);
+    transform: translateY(12px);
+    transition: transform .2s ease;
+    min-width: 260px;
+  }
+  .modal-mask.show .modal { transform: translateY(0); }
+  .modal h2 { font-size: 24px; margin-bottom: 10px; }
+  .modal p { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- 棋盘卡片 -->
+  <div class="board-card">
+    <canvas id="board"></canvas>
+  </div>
+
+  <!-- 控制面板 -->
+  <aside class="panel">
+    <h1>五子棋智能对决</h1>
+    <div class="status">
+      <span id="statusDot" class="stone-dot dot-black"></span>
+      <span id="statusText">黑棋回合</span>
+    </div>
+    <button class="btn active" id="btnAi" type="button">人机对战</button>
+    <button class="btn" id="btnPvp" type="button">双人对战</button>
+    <button class="btn btn-primary" id="btnRestart" type="button">重新开始</button>
+    <p class="rule">规则：黑白交替落子，先在横、竖或斜方向连成五子者获胜；棋盘下满则平局。人机模式下玩家执黑先行，AI 执白应对。</p>
+  </aside>
+</div>
+
+<!-- 结果弹窗 -->
+<div class="modal-mask" id="modalMask">
+  <div class="modal">
+    <h2 id="modalTitle">对局结束</h2>
+    <p id="modalDesc"></p>
+    <button class="btn btn-primary" id="btnAgain" type="button">再来一局</button>
+  </div>
+</div>
+
+<script>
+// ===================== 常量（与 gomoku.py 保持一致） =====================
+const SIZE = 15;
+const EMPTY = 0, BLACK = 1, WHITE = 2;
+const DIRECTIONS = [
+  [-1,0],[1,0],[0,-1],[0,1],
+  [-1,-1],[1,1],[-1,1],[1,-1]
+];
+const SCORE_FIVE = 100000, SCORE_OPEN_FOUR = 10000, SCORE_FOUR = 1000;
+const SCORE_OPEN_THREE = 1000, SCORE_THREE = 100, SCORE_OPEN_TWO = 100;
+const SCORE_TWO = 10, SCORE_ONE = 1;
+
+// 画布尺寸
+const MARGIN = 24, CELL = 36;
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+
+// ===================== 状态 =====================
+let state = {};
+
+function resetState() {
+  state = {
+    board: Array.from({length: SIZE}, () => Array(SIZE).fill(EMPTY)),
+    current: BLACK,
+    winner: EMPTY,
+    lastMove: null,
+    vsAi: true,
+    aiPlayer: WHITE,
+    gameOver: false
+  };
+}
+
+// ===================== 棋盘逻辑 =====================
+function inRange(r, c) { return r >= 0 && r < SIZE && c >= 0 && c < SIZE; }
+
+function place(r, c, player) {
+  if (!inRange(r, c) || state.board[r][c] !== EMPTY) return false;
+  state.board[r][c] = player;
+  state.lastMove = [r, c];
+  if (isWin(r, c, player)) state.winner = player;
+  state.current = player === BLACK ? WHITE : BLACK;
+  return true;
+}
+
+function isWin(r, c, player) {
+  for (let i = 0; i < 8; i += 2) {
+    let count = 1;
+    let [dr, dc] = DIRECTIONS[i];
+    let nr = r + dr, nc = c + dc;
+    while (inRange(nr, nc) && state.board[nr][nc] === player) { count++; nr += dr; nc += dc; }
+    [dr, dc] = DIRECTIONS[i + 1];
+    nr = r + dr; nc = c + dc;
+    while (inRange(nr, nc) && state.board[nr][nc] === player) { count++; nr += dr; nc += dc; }
+    if (count >= 5) return true;
+  }
+  return false;
+}
+
+// ===================== AI 评估 =====================
+function lineScore(r, c, player, dr, dc) {
+  let count = 1, openEnd = 0;
+  let nr = r + dr, nc = c + dc;
+  while (inRange(nr, nc) && state.board[nr][nc] === player) { count++; nr += dr; nc += dc; }
+  if (inRange(nr, nc) && state.board[nr][nc] === EMPTY) openEnd++;
+  const bdr = -dr, bdc = -dc;
+  nr = r + bdr; nc = c + bdc;
+  while (inRange(nr, nc) && state.board[nr][nc] === player) { count++; nr += bdr; nc += bdc; }
+  if (inRange(nr, nc) && state.board[nr][nc] === EMPTY) openEnd++;
+
+  if (count >= 5) return SCORE_FIVE;
+  if (count === 4) return openEnd === 2 ? SCORE_OPEN_FOUR : SCORE_FOUR;
+  if (count === 3) return openEnd === 2 ? SCORE_OPEN_THREE : SCORE_THREE;
+  if (count === 2) return openEnd === 2 ? SCORE_OPEN_TWO : SCORE_TWO;
+  return SCORE_ONE;
+}
+
+function evaluatePoint(r, c, player) {
+  let total = 0;
+  for (let i = 0; i < 8; i += 2) total += lineScore(r, c, player, DIRECTIONS[i][0], DIRECTIONS[i][1]);
+  return total;
+}
+
+function candidatePoints() {
+  const points = new Set();
+  let hasStone = false;
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      if (state.board[r][c] !== EMPTY) {
+        hasStone = true;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const nr = r + dr, nc = c + dc;
+            if (inRange(nr, nc) && state.board[nr][nc] === EMPTY) points.add(nr + ',' + nc);
+          }
+        }
+      }
+    }
+  }
+  if (!hasStone) return [[SIZE >> 1, SIZE >> 1]];
+  return [...points].map(p => p.split(',').map(Number));
+}
+
+function aiMove() {
+  if (state.winner !== EMPTY) return null;
+  const ai = state.aiPlayer;
+  const human = ai === BLACK ? WHITE : BLACK;
+  let best = null, bestScore = -1;
+  for (const [r, c] of candidatePoints()) {
+    const attack = evaluatePoint(r, c, ai);
+    const defense = evaluatePoint(r, c, human);
+    const score = attack + defense * 1.1;
+    if (score > bestScore) { bestScore = score; best = [r, c]; }
+  }
+  if (best) place(best[0], best[1], ai);
+  return best;
+}
+
+// ===================== 绘制 =====================
+function setupCanvas() {
+  const size = MARGIN * 2 + CELL * (SIZE - 1);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  canvas.style.height = size + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function drawBoard() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // 底色
+  ctx.fillStyle = '#e8c88f';
+  ctx.fillRect(0, 0, MARGIN * 2 + CELL * (SIZE - 1), MARGIN * 2 + CELL * (SIZE - 1));
+
+  // 网格线
+  ctx.strokeStyle = '#5a4632';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < SIZE; i++) {
+    const pos = MARGIN + i * CELL;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN, pos);
+    ctx.lineTo(MARGIN + CELL * (SIZE - 1), pos);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(pos, MARGIN);
+    ctx.lineTo(pos, MARGIN + CELL * (SIZE - 1));
+    ctx.stroke();
+  }
+
+  // 棋子
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      if (state.board[r][c] !== EMPTY) drawStone(r, c, state.board[r][c]);
+    }
+  }
+
+  // 最后一手标记
+  if (state.lastMove) {
+    const [r, c] = state.lastMove;
+    const x = MARGIN + c * CELL, y = MARGIN + r * CELL;
+    ctx.beginPath();
+    ctx.arc(x, y, 5, 0, Math.PI * 2);
+    ctx.strokeStyle = state.board[r][c] === BLACK ? '#e74c3c' : '#2980b9';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+function drawStone(r, c, player) {
+  const x = MARGIN + c * CELL, y = MARGIN + r * CELL;
+  const radius = CELL / 2 - 3;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = player === BLACK ? '#111' : '#fff';
+  ctx.fill();
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+// ===================== 交互 =====================
+function canvasPosToRC(evt) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = (MARGIN * 2 + CELL * (SIZE - 1)) / rect.width;
+  const x = (evt.clientX - rect.left) * scaleX;
+  const y = (evt.clientY - rect.top) * scaleX;
+  const c = Math.round((x - MARGIN) / CELL);
+  const r = Math.round((y - MARGIN) / CELL);
+  return [r, c];
+}
+
+function onBoardClick(evt) {
+  if (state.gameOver) return;
+  const [r, c] = canvasPosToRC(evt);
+  if (!inRange(r, c) || state.board[r][c] !== EMPTY) return;
+  const player = state.current;
+  // 人机模式下禁止点击 AI 回合
+  if (state.vsAi && player === state.aiPlayer) return;
+
+  place(r, c, player);
+  drawBoard();
+  if (checkEnd()) return;
+  updateStatus();
+
+  if (state.vsAi) {
+    setTimeout(aiTurn, 300);
+  }
+}
+
+function aiTurn() {
+  if (state.gameOver || state.winner !== EMPTY) return;
+  aiMove();
+  drawBoard();
+  if (!checkEnd()) updateStatus();
+}
+
+function checkEnd() {
+  if (state.winner !== EMPTY) {
+    const name = state.winner === BLACK ? '黑棋' : '白棋';
+    showModal(name + '获胜！', '恭喜' + name + '连成五子，赢得本局对决。');
+    return true;
+  }
+  const full = state.board.every(row => row.every(v => v !== EMPTY));
+  if (full) {
+    showModal('平局！', '棋盘已下满，双方握手言和。');
+    return true;
+  }
+  return false;
+}
+
+function updateStatus() {
+  const name = state.current === BLACK ? '黑棋' : '白棋';
+  document.getElementById('statusText').textContent = name + '回合';
+  const dot = document.getElementById('statusDot');
+  dot.className = 'stone-dot ' + (state.current === BLACK ? 'dot-black' : 'dot-white');
+}
+
+// ===================== 弹窗 =====================
+function showModal(title, desc) {
+  state.gameOver = true;
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalDesc').textContent = desc;
+  document.getElementById('modalMask').classList.add('show');
+}
+
+function hideModal() {
+  document.getElementById('modalMask').classList.remove('show');
+}
+
+// ===================== 模式 / 重开 =====================
+function setMode(vsAi) {
+  state.vsAi = vsAi;
+  document.getElementById('btnAi').classList.toggle('active', vsAi);
+  document.getElementById('btnPvp').classList.toggle('active', !vsAi);
+  restart();
+}
+
+function restart() {
+  resetState();
+  state.vsAi = document.getElementById('btnAi').classList.contains('active');
+  hideModal();
+  drawBoard();
+  updateStatus();
+}
+
+// ===================== 绑定事件 =====================
+canvas.addEventListener('click', onBoardClick);
+document.getElementById('btnAi').addEventListener('click', () => setMode(true));
+document.getElementById('btnPvp').addEventListener('click', () => setMode(false));
+document.getElementById('btnRestart').addEventListener('click', restart);
+document.getElementById('btnAgain').addEventListener('click', restart);
+window.addEventListener('resize', () => { setupCanvas(); drawBoard(); });
+
+// 初始化
+resetState();
+setupCanvas();
+drawBoard();
+updateStatus();
+</script>
+</body>
+</html>
