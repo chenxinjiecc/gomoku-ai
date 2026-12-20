@@ -16,15 +16,14 @@
 
 ### 运行方式
 
-直接用浏览器打开 `index.html` 即可对局，无需安装任何环境：
+👉 **在线直接游玩：[https://chenxinjiecc.github.io/gomoku-ai/](https://chenxinjiecc.github.io/gomoku-ai/)**
 
-- 双击 `index.html`，或右键 → 打开方式 → 浏览器（Chrome / Edge 等）
-- 也可以在项目目录启动本地静态服务：
+也可以本地运行：双击 `index.html`，或右键 → 打开方式 → 浏览器（Chrome / Edge 等）
 
 ```bash
-# 任选其一
+# 本地启动静态服务（可选）
 python -m http.server 8000
-# 然后浏览器访问 http://localhost:8000/index.html
+# 浏览器访问 http://localhost:8000/index.html
 ```
 
 ### 技术说明
